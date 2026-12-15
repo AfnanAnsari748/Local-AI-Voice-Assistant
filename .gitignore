@@ -1,0 +1,4 @@
+.venv/
+recordings/
+.vscode/
+models/whisper/
