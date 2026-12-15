@@ -7,6 +7,7 @@ from pathlib import Path
 import comtypes.client
 import threading
 import time
+from collections import deque
 import re
 
 SAMPLE_RATE = 16000
@@ -25,44 +26,24 @@ speaker.Volume = 100
 def loading_model(model_size="base"):
 
     print("\nChecking Whisper model...")
-
     # Get actual project root (app.py is in the root)
     project_root = Path(__file__).resolve().parent
-
-    # Model cache directory
     model_dir = project_root / "models" / "whisper"
-
     model_dir.mkdir(parents=True, exist_ok=True)
 
     try:
 
         print("Checking for existing local model...")
-
         # First attempt: Load from existing cache WITHOUT downloading
-        model = WhisperModel(
-            model_size,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(model_dir),
-            local_files_only=True
-        )
-
+        model = WhisperModel( model_size, device="cpu", compute_type="int8", download_root=str(model_dir), local_files_only=True)
         print("Existing Whisper model loaded successfully!")
 
     except Exception as error:
 
         print("Existing model not found or could not be loaded.")
         print("Downloading Whisper model...")
-
         # Second attempt: Download model if unavailable
-        model = WhisperModel(
-            model_size,
-            device="cpu",
-            compute_type="int8",
-            download_root=str(model_dir),
-            local_files_only=False
-        )
-
+        model = WhisperModel( model_size, device="cpu", compute_type="int8", download_root=str(model_dir), local_files_only=False )
         print("Whisper model downloaded and loaded successfully!")
 
     return model
@@ -78,7 +59,6 @@ def record_audio(duration=7, filename="recordings/input.wav"):
     """
 
     os.makedirs(os.path.dirname(filename), exist_ok=True)
-
     print(f"\nRecording for {duration} seconds...")
     print("Speak now!")
 
@@ -87,7 +67,6 @@ def record_audio(duration=7, filename="recordings/input.wav"):
 
     # Save recorded audio
     write(filename, SAMPLE_RATE, audio)
-
     print("Recording completed.")
 
     return filename
@@ -120,23 +99,16 @@ def speak(text):
     with lock:
         try:
             print("Speaking:", text)
-
-            # Synchronous speech output
             speaker.Speak(text, 0)
 
         except Exception as error:
             print("TTS Error:", error)
 
 
-
-from collections import deque
-
-
 def listen_for_utterance(start_timeout=None, silence_duration=6.0):
 
     SAMPLE_RATE = 16000
     BLOCK_SIZE = 480
-
     PRE_ROLL_BLOCKS = 15
 
     audio_frames = []
@@ -153,12 +125,7 @@ def listen_for_utterance(start_timeout=None, silence_duration=6.0):
 
     print("\nListening...")
 
-    with sd.InputStream(
-        samplerate=SAMPLE_RATE,
-        channels=1,
-        dtype="float32",
-        blocksize=BLOCK_SIZE
-    ) as stream:
+    with sd.InputStream( samplerate=SAMPLE_RATE, channels=1, dtype="float32", blocksize=BLOCK_SIZE) as stream:
 
         while True:
 
@@ -168,54 +135,38 @@ def listen_for_utterance(start_timeout=None, silence_duration=6.0):
             current_time = time.monotonic()
 
             if not speech_started:
-
                 pre_roll.append(audio.copy())
-
                 if rms > SILENCE_THRESHOLD:
 
                     speech_started = True
                     speech_start = current_time
-
                     print("Speech detected!")
-
                     audio_frames.extend(list(pre_roll))
                     pre_roll.clear()
 
                 else:
-
-                    if (
-                        start_timeout is not None
-                        and current_time - start_time >= start_timeout
-                    ):
-
+                    if (start_timeout is not None and current_time - start_time >= start_timeout):
                         print("No speech detected. Returning timeout.")
-
                         return None
 
             else:
 
                 audio_frames.append(audio.copy())
-
                 if rms < SILENCE_THRESHOLD:
 
                     if silence_start is None:
                         silence_start = current_time
 
                     elif current_time - silence_start >= silence_duration:
-
                         speech_length = current_time - speech_start
 
                         if speech_length < 0.5:
-
                             print("Ignoring short audio.")
-
                             audio_frames.clear()
                             pre_roll.clear()
-
                             speech_started = False
                             silence_start = None
                             speech_start = None
-
                             continue
 
                         print("Speech completed.")
@@ -223,7 +174,6 @@ def listen_for_utterance(start_timeout=None, silence_duration=6.0):
                         break
 
                 else:
-
                     silence_start = None
 
     recorded_audio = np.concatenate(audio_frames).flatten()
@@ -237,14 +187,7 @@ def main():
     print("===================================")
 
     WAKE_WORD = "hello"
-
-    EXIT_COMMANDS = [
-        "exit",
-        "stop assistant",
-        "shutdown",
-        "quit"
-    ]
-
+    EXIT_COMMANDS = ["exit", "stop assistant", "shutdown", "quit"]
     assistant_active = False
 
     while True:
@@ -257,29 +200,21 @@ def main():
 
             print("\nWaiting for wake word: HELLO")
 
-            audio = listen_for_utterance(
-                start_timeout=None,
-                silence_duration=2
-            )
+            audio = listen_for_utterance( start_timeout=None, silence_duration=2)
 
             if audio is None:
                 continue
 
             recognized_text = transcribe_audio(audio).lower()
-
             print("Recognized:", recognized_text)
 
             cleaned_text = re.sub(r"[^\w\s]", "", recognized_text.lower())
             words = cleaned_text.split()
 
             if WAKE_WORD in words:
-
                 print("\nAssistant activated!")
-
                 speak("Hello! I'm listening.")
-
                 assistant_active = True
-
             continue
 
         # =================================
@@ -287,16 +222,12 @@ def main():
         # =================================
 
         print("\nAssistant active. Speak whenever you're ready.")
+        audio = listen_for_utterance(start_timeout=60)
 
-        audio = listen_for_utterance(start_timeout=600)
-
-        # 10 minutes without a new command
+        # 1 minute without a new command
         if audio is None:
-
-            print("\n10 minutes of inactivity.")
-
+            print("\n1 minute of inactivity.")
             speak("Returning to standby mode.")
-
             assistant_active = False
 
             continue
@@ -306,7 +237,6 @@ def main():
         # =================================
 
         recognized_text = transcribe_audio(audio).strip()
-
         print("\nYou said:", recognized_text)
 
         if not recognized_text:
@@ -316,20 +246,11 @@ def main():
         # EXIT COMMANDS
         # =================================
 
-        if any(
-            command in recognized_text.lower()
-            for command in EXIT_COMMANDS
-        ):
+        if any(command in recognized_text.lower()for command in EXIT_COMMANDS):
 
             speak("Goodbye! Shutting down.")
-
             print("Assistant stopped.")
-
             break
-
-        # =================================
-        # ASSISTANT RESPONSE
-        # =================================
 
         speak(recognized_text)
 
